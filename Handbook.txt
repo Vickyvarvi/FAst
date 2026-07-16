@@ -1,0 +1,831 @@
+# 📘 FastAPI From First Principles
+
+## Interactive Backend Engineering Handbook
+
+### Version 0.1
+
+**Author:** Vignesh Ravindran & ChatGPT
+
+---
+
+# Preface
+
+This handbook is not a FastAPI tutorial.
+
+It is a **Backend Engineering Handbook**.
+
+The goal is not to memorize syntax.
+
+The goal is to understand:
+
+* Why every file exists
+* What FastAPI is doing internally
+* What SQLAlchemy is doing internally
+* The sequence of execution
+* The thought process behind every feature
+
+Every chapter follows the same format:
+
+1. Business Requirement
+2. Architecture
+3. Development Sequence
+4. Thought Process
+5. Code
+6. Internal Working
+7. SQL Equivalent
+8. Common Mistakes
+9. Interview Questions
+
+---
+
+# Chapter 1 – How a FastAPI Application Works
+
+## Overall Architecture
+
+```
+React UI
+
+↓
+
+HTTP Request
+
+↓
+
+Uvicorn
+
+↓
+
+Middleware
+
+↓
+
+Router
+
+↓
+
+Pydantic Validation
+
+↓
+
+Dependency Injection
+
+↓
+
+Service
+
+↓
+
+SQLAlchemy Session
+
+↓
+
+Engine
+
+↓
+
+PostgreSQL
+
+↓
+
+Response
+
+↓
+
+Middleware
+
+↓
+
+React UI
+```
+
+---
+
+## Responsibilities
+
+### React
+
+Responsible for:
+
+* Collecting user input
+* Sending HTTP requests
+* Displaying responses
+
+---
+
+### Uvicorn
+
+Responsible for:
+
+* Receiving HTTP requests
+* Running the FastAPI application
+* Returning HTTP responses
+
+Think of it as:
+
+**Security Guard**
+
+---
+
+### Middleware
+
+Runs
+
+* Before every request
+* After every response
+
+Common uses:
+
+* Logging
+* CORS
+* Security Headers
+* Request Timing
+
+Think of it as:
+
+**Security Checkpoint**
+
+---
+
+### Router
+
+Responsible for
+
+* Finding the correct endpoint
+* Calling the appropriate service
+
+It should never contain business logic.
+
+Think of it as:
+
+**Receptionist**
+
+---
+
+### Pydantic Schema
+
+Responsible for
+
+* Request validation
+* Response validation
+
+Think of it as:
+
+**Quality Inspector**
+
+---
+
+### Service
+
+Responsible for
+
+Business Logic.
+
+Example:
+
+* Create User
+* Get User
+* Delete User
+* Login
+
+Think of it as:
+
+**Chef**
+
+---
+
+### SQLAlchemy Session
+
+Responsible for
+
+* Tracking database changes
+* Generating SQL
+* Managing transactions
+
+Think of it as:
+
+**Employee**
+
+---
+
+### Engine
+
+Responsible for
+
+* Managing database connections
+* Maintaining the connection pool
+
+Think of it as:
+
+**Manager**
+
+---
+
+### PostgreSQL
+
+Responsible for
+
+Persisting data.
+
+Think of it as:
+
+**Warehouse**
+
+---
+
+# Chapter 2 – Project Structure
+
+```
+app/
+
+config.py
+
+database.py
+
+models.py
+
+schemas.py
+
+services.py
+
+routers.py
+
+main.py
+```
+
+---
+
+## Responsibilities
+
+### config.py
+
+Stores application configuration.
+
+Examples
+
+* DATABASE_URL
+* Secret Keys
+* Environment Variables
+
+---
+
+### database.py
+
+Creates
+
+* Engine
+* Session Factory
+* Base
+* get_db()
+
+---
+
+### models.py
+
+Defines database tables.
+
+Example
+
+```
+User
+
+Supplier
+
+PurchaseRequest
+```
+
+---
+
+### schemas.py
+
+Defines API Request and Response objects.
+
+Examples
+
+```
+UserCreate
+
+UserUpdate
+
+UserResponse
+```
+
+---
+
+### services.py
+
+Contains business logic.
+
+Never contains FastAPI code.
+
+---
+
+### routers.py
+
+Contains API endpoints.
+
+Calls service functions.
+
+---
+
+### main.py
+
+Starts FastAPI.
+
+Includes routers.
+
+Creates tables (for learning projects).
+
+---
+
+# Chapter 3 – SQLAlchemy Architecture
+
+```
+DATABASE_URL
+
+↓
+
+Engine
+
+↓
+
+Session Factory
+
+↓
+
+Session
+
+↓
+
+PostgreSQL
+```
+
+---
+
+## Engine
+
+Created once.
+
+Responsible for
+
+* Managing connections
+* Connection Pool
+
+---
+
+## Session Factory
+
+Creates Sessions.
+
+One Session per request.
+
+---
+
+## Session
+
+Tracks
+
+* New Objects
+* Updated Objects
+* Deleted Objects
+
+Does not save until
+
+```
+commit()
+```
+
+---
+
+## Base
+
+Registers every SQLAlchemy model.
+
+```
+Base
+
+↓
+
+User
+
+Supplier
+
+PurchaseRequest
+```
+
+---
+
+# Chapter 4 – Models vs Schemas
+
+## Model
+
+Represents
+
+Database Table.
+
+```
+User(Base)
+```
+
+Contains
+
+```
+id
+
+username
+
+email
+
+password
+```
+
+---
+
+## Schema
+
+Represents
+
+API Data.
+
+Examples
+
+```
+UserCreate
+
+UserUpdate
+
+UserResponse
+```
+
+---
+
+### Flow
+
+```
+JSON
+
+↓
+
+UserCreate
+
+↓
+
+User Model
+
+↓
+
+Database
+
+↓
+
+User Model
+
+↓
+
+UserResponse
+
+↓
+
+JSON
+```
+
+---
+
+# Chapter 5 – Request Lifecycle
+
+```
+User Clicks Save
+
+↓
+
+React
+
+↓
+
+HTTP Request
+
+↓
+
+Uvicorn
+
+↓
+
+Middleware
+
+↓
+
+Router
+
+↓
+
+FastAPI
+
+↓
+
+Request Validation (UserCreate)
+
+↓
+
+Dependency Injection (get_db)
+
+↓
+
+Service
+
+↓
+
+Create SQLAlchemy Model
+
+↓
+
+Session.add()
+
+↓
+
+Session.commit()
+
+↓
+
+Engine
+
+↓
+
+PostgreSQL
+
+↓
+
+Session.refresh()
+
+↓
+
+Return Model
+
+↓
+
+Response Validation (UserResponse)
+
+↓
+
+Middleware
+
+↓
+
+Uvicorn
+
+↓
+
+React
+```
+
+---
+
+# Chapter 6 – Development Sequence
+
+Whenever a new feature is assigned, follow this order.
+
+```
+Business Requirement
+
+↓
+
+Database Model
+
+↓
+
+Schema
+
+↓
+
+Service
+
+↓
+
+Router
+
+↓
+
+main.py
+
+↓
+
+Swagger Testing
+
+↓
+
+Database Verification
+```
+
+Never start with the router.
+
+---
+
+# Chapter 7 – Thought Process Template
+
+Before writing any code, answer these questions.
+
+### 1.
+
+What is the business requirement?
+
+---
+
+### 2.
+
+What is the input?
+
+---
+
+### 3.
+
+What is the output?
+
+---
+
+### 4.
+
+Which model is involved?
+
+---
+
+### 5.
+
+Which schema is required?
+
+---
+
+### 6.
+
+Which service function is required?
+
+---
+
+### 7.
+
+Which router endpoint is required?
+
+---
+
+### 8.
+
+What SQL operation will happen?
+
+* INSERT
+* SELECT
+* UPDATE
+* DELETE
+
+---
+
+# Chapter 8 – Feature Example
+
+## Feature
+
+Create User
+
+---
+
+### Business Requirement
+
+Register a new user.
+
+---
+
+### Input
+
+```
+UserCreate
+```
+
+---
+
+### Output
+
+```
+UserResponse
+```
+
+---
+
+### Model
+
+```
+User
+```
+
+---
+
+### Service
+
+```
+add_user()
+```
+
+---
+
+### Router
+
+```
+POST /users
+```
+
+---
+
+### Internal Flow
+
+```
+UserCreate
+
+↓
+
+User Model
+
+↓
+
+Session.add()
+
+↓
+
+Session.commit()
+
+↓
+
+Session.refresh()
+
+↓
+
+UserResponse
+```
+
+---
+
+# Chapter 9 – Mental Models
+
+| Technical Term | Mental Model        |
+| -------------- | ------------------- |
+| Middleware     | Security Checkpoint |
+| Router         | Receptionist        |
+| Service        | Chef                |
+| Session        | Employee            |
+| Engine         | Manager             |
+| Connection     | Phone Call          |
+| Schema         | Passport Form       |
+| Model          | Passport Record     |
+| Foreign Key    | Road                |
+| relationship() | GPS                 |
+
+---
+
+# Chapter 10 – Golden Rules
+
+1. Router should not contain business logic.
+
+2. Service should not know about FastAPI.
+
+3. Models define database tables.
+
+4. Schemas define API data.
+
+5. One Engine per application.
+
+6. One Session per request.
+
+7. Validate requests with request schemas.
+
+8. Validate and filter responses with response schemas.
+
+9. Always think about the business requirement before coding.
+
+10. Code is the implementation of business logic—not the starting point.
+
+---
+
+# Current Progress
+
+## Concepts Mastered
+
+* ✅ FastAPI Architecture
+* ✅ HTTP Methods
+* ✅ Request & Response
+* ✅ Middleware
+* ✅ Routing
+* ✅ Dependency Injection
+* ✅ SQLAlchemy Engine
+* ✅ Session Lifecycle
+* ✅ Base
+* ✅ Models
+* ✅ Schemas
+* ✅ Service Layer
+* ✅ CRUD Thought Process
+* ✅ Request Lifecycle
+
+---
+
+# Next Chapter (Version 0.2)
+
+* Build Create User feature end-to-end
+* Swagger testing
+* SQLAlchemy queries (`query`, `filter`, `first`, `all`)
+* Error handling (404, 400)
+* Get User by ID
+* Update User
+* Delete User
+* Introduction to Alembic
