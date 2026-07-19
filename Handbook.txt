@@ -829,3 +829,781 @@ UserResponse
 * Update User
 * Delete User
 * Introduction to Alembic
+
+# Chapter 12 – Authentication (Login)
+
+## Business Requirement
+
+> As a registered user, I want to log in using my email and password so that I can securely access protected APIs.
+
+---
+
+# Development Sequence
+
+```text
+Business Requirement
+
+↓
+
+Request Schema
+
+↓
+
+Response Schema
+
+↓
+
+Security Functions
+
+↓
+
+Service
+
+↓
+
+Router
+
+↓
+
+JWT Generation
+
+↓
+
+Swagger Testing
+```
+
+---
+
+# Step 1 – Request Schema
+
+The client sends only the information required to prove their identity.
+
+```python
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+```
+
+### Why only these fields?
+
+Because the user already exists in the database.
+
+We do not need:
+
+* username
+* id
+* created_at
+* is_active
+
+The only purpose of login is to verify the user's identity.
+
+---
+
+# Step 2 – Response Schema
+
+After successful authentication, the server returns tokens.
+
+```python
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str
+```
+
+Example Response
+
+```json
+{
+    "access_token": "eyJhbGciOiJIUzI1NiIs...",
+    "refresh_token": "eyJhbGciOiJIUzI1NiIs...",
+    "token_type": "bearer"
+}
+```
+
+---
+
+# Authentication Flow
+
+```text
+Login Request
+
+↓
+
+Find User by Email
+
+↓
+
+User Found?
+
+├── No
+│
+│ 401 Invalid Credentials
+│
+└── Yes
+     ↓
+Verify Password
+
+↓
+
+Password Correct?
+
+├── No
+│
+│ 401 Invalid Credentials
+│
+└── Yes
+     ↓
+Generate Access Token
+
+↓
+
+Generate Refresh Token
+
+↓
+
+Return TokenResponse
+```
+
+---
+
+# Request Lifecycle
+
+```text
+React
+
+↓
+
+POST /login
+
+↓
+
+Router
+
+↓
+
+Pydantic Validation
+
+(LoginRequest)
+
+↓
+
+Service
+
+↓
+
+get_user_by_email()
+
+↓
+
+verify_password()
+
+↓
+
+Generate JWT
+
+↓
+
+Generate Refresh Token
+
+↓
+
+Return TokenResponse
+
+↓
+
+Pydantic Response Validation
+
+↓
+
+React
+```
+
+---
+
+# Password Verification
+
+The application **does not** manually hash the password using the salt.
+
+Instead, it calls:
+
+```python
+verify_password(
+    plain_password,
+    stored_hash
+)
+```
+
+Internally, bcrypt performs the following steps:
+
+```text
+Stored Hash
+
+↓
+
+Extract Salt
+
+↓
+
+Hash Input Password Using Same Salt
+
+↓
+
+Compare
+
+↓
+
+True / False
+```
+
+The application never needs to know or manage the salt.
+
+---
+
+# Security Module Responsibilities
+
+The `security.py` file should contain reusable security utilities.
+
+```text
+security.py
+
+↓
+
+hash_password()
+
+↓
+
+verify_password()
+
+↓
+
+create_access_token()
+
+↓
+
+create_refresh_token()
+```
+
+These functions **provide security operations** but do not contain business logic.
+
+---
+
+# Service Responsibilities
+
+The service coordinates the authentication process.
+
+```text
+login_user()
+
+↓
+
+get_user_by_email()
+
+↓
+
+verify_password()
+
+↓
+
+create_access_token()
+
+↓
+
+create_refresh_token()
+
+↓
+
+Return TokenResponse
+```
+
+The service decides **when** to call security functions.
+
+---
+
+# Architecture
+
+```text
+Router
+
+↓
+
+Service
+
+├───────────────┐
+│               │
+▼               ▼
+Security     Database
+
+↓
+
+JWT
+
+↓
+
+Response
+```
+
+---
+
+# Business Rules
+
+## Login Success
+
+* Email exists
+* Password is correct
+* Generate Access Token
+* Generate Refresh Token
+* Return tokens
+
+---
+
+## Login Failure
+
+Return a generic message:
+
+```text
+Invalid email or password
+```
+
+Do **not** reveal whether:
+
+* the email exists, or
+* the password is incorrect.
+
+This prevents attackers from discovering valid user accounts.
+
+---
+
+# Helper Functions Used
+
+```text
+get_user_by_email()
+
+↓
+
+verify_password()
+
+↓
+
+create_access_token()
+
+↓
+
+create_refresh_token()
+```
+
+Authentication is built by combining small, reusable functions instead of writing one large function.
+
+---
+
+# Mental Model
+
+```text
+User
+
+↓
+
+Proves Identity
+
+↓
+
+Server Verifies Identity
+
+↓
+
+Server Issues Identity Card (JWT)
+
+↓
+
+User Shows Identity Card
+
+↓
+
+Protected APIs Allow Access
+```
+
+Think of the JWT as a **temporary digital ID card** issued after successful login.
+
+---
+
+# Interview Questions
+
+### Why don't we store passwords in plain text?
+
+Because if the database is compromised, attackers would immediately know every user's password. Passwords should always be stored as hashes.
+
+---
+
+### Why do we use hashing instead of encryption?
+
+Encryption can be reversed with a key. Password verification does not require recovering the original password, so a one-way hash is the appropriate choice.
+
+---
+
+### Why do we look up the user by email first?
+
+The database stores the hashed password, not the original password. We first retrieve the user record using the email, then verify the supplied password against the stored hash.
+
+---
+
+### Why do we return "Invalid email or password" instead of a more specific error?
+
+To avoid revealing whether an email address exists in the system, which helps protect against user enumeration attacks.
+
+# Chapter 12 – Login API Design
+
+## Feature
+
+**User Login**
+
+---
+
+## Business Requirement
+
+> As a registered user, I want to log in using my email and password so that I receive an access token to access protected APIs.
+
+---
+
+# Development Sequence
+
+```text
+Business Requirement
+
+↓
+
+Request Schema
+
+↓
+
+Response Schema
+
+↓
+
+Business Flow
+
+↓
+
+Service Function
+
+↓
+
+Router
+
+↓
+
+Password Verification
+
+↓
+
+JWT Generation
+
+↓
+
+Swagger Testing
+```
+
+---
+
+# 1. Request Schema
+
+The login API only needs the user's credentials.
+
+```python
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+```
+
+### Why only these fields?
+
+The user already exists in the database.
+
+The purpose of the login API is only to verify the user's identity.
+
+---
+
+# 2. Response Schema
+
+After successful authentication, the server returns authentication tokens.
+
+```python
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str
+```
+
+Example Response
+
+```json
+{
+    "access_token": "<JWT Access Token>",
+    "refresh_token": "<JWT Refresh Token>",
+    "token_type": "bearer"
+}
+```
+
+---
+
+# 3. Business Flow
+
+```text
+Receive Login Request
+
+↓
+
+Validate Request (Pydantic)
+
+↓
+
+Find User by Email
+
+↓
+
+User Exists?
+
+├── No
+│
+│ Return 401
+│ "Invalid email or password"
+│
+└── Yes
+     ↓
+Verify Password
+
+↓
+
+Password Correct?
+
+├── No
+│
+│ Return 401
+│ "Invalid email or password"
+│
+└── Yes
+     ↓
+Generate Access Token
+
+↓
+
+Generate Refresh Token
+
+↓
+
+Return Tokens
+```
+
+---
+
+# 4. Service Function
+
+The service coordinates the complete login process.
+
+```text
+login_user()
+
+↓
+
+get_user_by_email()
+
+↓
+
+verify_password()
+
+↓
+
+create_access_token()
+
+↓
+
+create_refresh_token()
+
+↓
+
+Return TokenResponse
+```
+
+### Responsibility
+
+The service decides:
+
+* when to retrieve the user
+* when to verify the password
+* when to generate tokens
+* what response to return
+
+---
+
+# 5. Router
+
+The router should only receive the request and call the service.
+
+Conceptually:
+
+```text
+POST /login
+
+↓
+
+Validate LoginRequest
+
+↓
+
+Call login_user()
+
+↓
+
+Return TokenResponse
+```
+
+The router should not contain authentication logic.
+
+---
+
+# 6. Password Verification
+
+The application never compares plain-text passwords.
+
+Instead:
+
+```text
+User enters password
+
+↓
+
+verify_password()
+
+↓
+
+Stored Hash
+
+↓
+
+bcrypt extracts the stored salt
+
+↓
+
+Hashes the input password
+
+↓
+
+Compares hashes
+
+↓
+
+True / False
+```
+
+---
+
+# 7. JWT Generation
+
+If authentication succeeds:
+
+```text
+Generate Access Token
+
+↓
+
+Generate Refresh Token
+
+↓
+
+Return Both Tokens
+```
+
+The frontend stores these tokens and includes the access token in future requests to protected APIs.
+
+---
+
+# Authentication Request Lifecycle
+
+```text
+React
+
+↓
+
+POST /login
+
+↓
+
+Uvicorn
+
+↓
+
+Middleware
+
+↓
+
+Router
+
+↓
+
+Pydantic Validation
+
+(LoginRequest)
+
+↓
+
+Service
+
+↓
+
+get_user_by_email()
+
+↓
+
+verify_password()
+
+↓
+
+Generate JWT Tokens
+
+↓
+
+Return TokenResponse
+
+↓
+
+Pydantic Response Validation
+
+↓
+
+React
+```
+
+---
+
+# Security Best Practices
+
+* Never store passwords in plain text.
+* Always store hashed passwords.
+* Never reveal whether the email or password was incorrect.
+* Always return the same message for failed logins:
+
+```text
+401 Unauthorized
+
+Invalid email or password
+```
+
+This prevents attackers from discovering which email addresses are registered in the system.
+
+---
+
+# Interview Questions
+
+### Why do we search by email first?
+
+Because the database stores a hashed password. We first retrieve the user record using the email, then verify the supplied password against the stored hash.
+
+---
+
+### Why return "Invalid email or password" instead of a specific message?
+
+To prevent user enumeration attacks by ensuring attackers cannot determine whether an email address exists in the system.
+
+---
+
+### What is the responsibility of the Service during login?
+
+The service orchestrates the authentication workflow by retrieving the user, verifying the password, generating JWT tokens, and returning the authentication response.

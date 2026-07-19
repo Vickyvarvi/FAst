@@ -1,10 +1,12 @@
 
+
+
 from app.models import User
 from sqlalchemy.orm import Session
 from app.schemas import UserCreate, UserUpdate
 from fastapi import HTTPException, status
 from pydantic import EmailStr
-from app.security import hash_password
+from app.security import hash_password,
 
 
 
@@ -80,3 +82,12 @@ def updated_user(user_id:int,user:UserUpdate, db:Session):
     db.refresh(db_user)
     db.close()
     return db_user 
+
+
+
+
+
+
+
+
+

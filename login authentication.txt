@@ -1,0 +1,230 @@
+1, sign up 
+
+Frontend
+   ↓
+username + email + password
+   ↓
+UserCreate schema validates input
+   ↓
+add_user()
+   ↓
+Check duplicate email
+   ↓
+hash_password(password)
+   ↓
+bcrypt creates salt + password hash
+   ↓
+Store username + email + HASHED password
+   ↓
+PostgreSQL
+
+
+2.login
+email + password
+   ↓
+Find user by email
+   ↓
+verify_password(input_password, stored_hash)
+   ↓
+Valid?
+ ┌─┴─┐
+No  Yes
+↓    ↓
+401  Create JWT tokens
+
+3.JWT creation
+
+create_access_token()
+        +
+create_refresh_token()
+        ↓
+Access Token + Refresh Token
+        ↓
+Return to Client
+
+                  Payload
+                  {sub, role, exp, type}
+                        +
+                  SECRET_KEY
+                        +
+                  ALGORITHM
+                        ↓
+                  jwt.encode()
+                        ↓
+                  Signed JWT
+
+
+5.after login
+
+User calls protected API
+        ↓
+Authorization: Bearer <access_token>
+        ↓
+OAuth2PasswordBearer
+        ↓
+Extracts JWT string
+        ↓
+get_current_user()
+        ↓
+jwt.decode()
+        ↓
+Verify signature + expiration
+        ↓
+Extract "sub" (user ID)
+        ↓
+Query database
+        ↓
+User still exists?
+        ↓
+Return User object
+        ↓
+Protected API executes
+
+
+
+6.overall flow
+
+SIGNUP
+Password → Hash → Database
+
+LOGIN
+Password → Verify → Create Tokens
+
+AUTHENTICATED REQUEST
+Access Token → Verify → Find User → Allow API
+
+TOKEN EXPIRED
+Refresh Token → Verify → New Access Token
+
+
+1.user addition Masterflow:
+
+React sends POST /users
+        ↓
+FastAPI finds the POST router
+        ↓
+UserCreate validates REQUEST BODY
+        ↓
+Depends(get_db) provides SQLAlchemy Session
+        ↓
+Router calls add_user(user, db)
+        ↓
+Check whether email already exists
+        ↓
+hash_password(user.password)
+        ↓
+Create SQLAlchemy User model object
+        ↓
+db.add(db_user)
+        ↓
+db.commit()
+        ↓
+SQLAlchemy Engine communicates with PostgreSQL
+        ↓
+INSERT happens in PostgreSQL
+        ↓
+db.refresh(db_user)
+        ↓
+Return db_user
+        ↓
+UserResponse validates/filters RESPONSE
+        ↓
+JSON response sent to React
+
+
+
+
+2.login master flow
+
+React
+  ↓
+POST /users/login
+  ↓
+FastAPI finds matching router
+  ↓
+UserLogin validates INPUT
+(email + password)
+  ↓
+Depends(get_db)
+  ↓
+Provides SQLAlchemy Session
+  ↓
+Router calls login_user(user, db)
+  ↓
+get_user_by_email()
+  ↓
+SQLAlchemy queries PostgreSQL
+  ↓
+User found
+  ↓
+verify_password(
+    plain input password,
+    stored hashed password
+)
+  ↓
+Password valid?
+  ├── No → 401 "Invalid email or password"
+  │
+  └── Yes
+       ↓
+create_access_token()
+       +
+create_refresh_token()
+       ↓
+TokenResponse validates OUTPUT
+       ↓
+Access Token + Refresh Token
+       ↓
+JSON Response to React
+
+
+
+
+3.if user requested a profile after login
+
+React
+  ↓
+GET /profile
+  ↓
+Authorization: Bearer <access_token>
+  ↓
+FastAPI finds /profile router
+  ↓
+Depends(get_current_user)
+  ↓
+FastAPI resolves dependencies
+  ├── oauth2_scheme → extracts Bearer token
+  └── get_db → provides DB Session
+  ↓
+get_current_user(token, db)
+  ↓
+jwt.decode()
+  ├── Verify signature
+  ├── Verify expiration
+  └── Return payload
+  ↓
+Extract sub (User ID)
+  ↓
+Query PostgreSQL using SQLAlchemy
+  ↓
+Get User object
+  ↓
+get_current_user() returns User object
+  ↓
+FastAPI injects it as current_user
+  ↓
+Router executes
+  ↓
+UserResponse validates/serializes output
+  ↓
+HTTP Response
+  ↓
+React
+
+
+
+Signup: Validate → Check duplicate → Hash password → Store user
+
+Login: Validate → Find user → Verify password → Create tokens
+
+Protected API: Extract token → Verify JWT → Identify user → Fetch user → Allow router
