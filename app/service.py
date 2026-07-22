@@ -6,11 +6,18 @@ from sqlalchemy.orm import Session
 from app.schemas import UserCreate, UserUpdate
 from fastapi import HTTPException, status
 from pydantic import EmailStr
-from app.security import hash_password,
+from passlib.context import CryptContext
 
 
 
 
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+def hash_password(first_time_password: str):
+    return pwd_context.hash(first_time_password)
+
+def verify_password(input_password:str, hashed_password:str):
+    return pwd_context.verify(input_password, hashed_password)
 
 
 def add_user(user: UserCreate,db: Session):
@@ -86,7 +93,8 @@ def updated_user(user_id:int,user:UserUpdate, db:Session):
 
 
 
-
+    
+    
 
 
 

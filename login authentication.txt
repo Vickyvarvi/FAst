@@ -228,3 +228,295 @@ Signup: Validate → Check duplicate → Hash password → Store user
 Login: Validate → Find user → Verify password → Create tokens
 
 Protected API: Extract token → Verify JWT → Identify user → Fetch user → Allow router
+
+
+
+-----------------------------------------------------------Enitre flow ----------------------------------------------------------------------
+
+┌─────────────────────────────────────────────────────────────┐
+│                    1. USER SIGNUP                           │
+└─────────────────────────────────────────────────────────────┘
+
+React / Swagger
+      │
+      │ POST /users
+      │ username + email + password
+      ▼
+FastAPI Router
+      │
+      ▼
+UserCreate Schema
+      │
+      │ Validate input
+      ▼
+Depends(get_db)
+      │
+      │ Create SQLAlchemy Session
+      ▼
+add_user()
+      │
+      ├── Check duplicate email
+      │
+      ▼
+hash_password()
+      │
+      │ bcrypt hashes password
+      ▼
+Create User Object
+      │
+      ▼
+db.add()
+      │
+      ▼
+db.commit()
+      │
+      ▼
+PostgreSQL
+      │
+      │ User stored with HASHED password
+      ▼
+db.refresh()
+      │
+      ▼
+UserResponse
+      │
+      │ Password excluded
+      ▼
+HTTP Response
+
+
+==============================================================
+
+
+┌─────────────────────────────────────────────────────────────┐
+│                     2. USER LOGIN                            │
+└─────────────────────────────────────────────────────────────┘
+
+Swagger / React
+      │
+      │ POST /users/login
+      │ email + password
+      ▼
+FastAPI Router
+      │
+      ▼
+OAuth2PasswordRequestForm
+      │
+      ├── form_data.username = email
+      └── form_data.password = password
+      │
+      ▼
+Depends(get_db)
+      │
+      ▼
+login_user(email, password, db)
+      │
+      ▼
+get_user_by_email_id()
+      │
+      ▼
+PostgreSQL
+      │
+      │ Find User
+      ▼
+db_user
+      │
+      ▼
+verify_password()
+      │
+      ├── Input plain password
+      └── Stored bcrypt hash
+      │
+      ▼
+Password valid?
+      │
+      ├──────── NO ────────► 401 Unauthorized
+      │
+     YES
+      │
+      ▼
+Create token_data
+
+{
+    "sub": "6"
+}
+
+      │
+      ├─────────────────────────┐
+      ▼                         ▼
+create_access_token()    create_refresh_token()
+      │                         │
+      ▼                         ▼
+Add:                    Add:
+exp                     exp
+type="access"            type="refresh"
+      │                         │
+      ▼                         ▼
+jwt.encode()             jwt.encode()
+      │                         │
+      └────────────┬────────────┘
+                   ▼
+            TokenResponse
+
+{
+    "access_token": "...",
+    "refresh_token": "...",
+    "token_type": "bearer"
+}
+
+                   │
+                   ▼
+              Swagger / React
+
+
+==============================================================
+
+
+┌─────────────────────────────────────────────────────────────┐
+│                   3. AUTHORIZE                              │
+└─────────────────────────────────────────────────────────────┘
+
+Swagger
+      │
+      │ User clicks Authorize
+      ▼
+POST /users/login
+      │
+      ▼
+Receives access_token
+      │
+      ▼
+Swagger stores token
+      │
+      ▼
+Future protected requests automatically contain:
+
+Authorization: Bearer <access_token>
+
+
+==============================================================
+
+
+┌─────────────────────────────────────────────────────────────┐
+│                4. PROTECTED API REQUEST                      │
+└─────────────────────────────────────────────────────────────┘
+
+Swagger / React
+      │
+      │ GET /users/profile
+      │
+      │ Authorization: Bearer <access_token>
+      ▼
+FastAPI finds get_profile()
+      │
+      ▼
+Sees:
+
+Depends(get_current_user)
+
+      │
+      │ Router cannot execute yet
+      ▼
+FastAPI resolves get_current_user()
+      │
+      ├─────────────────────────────────┐
+      │                                 │
+      ▼                                 ▼
+Depends(oauth2_scheme)           Depends(get_db)
+      │                                 │
+      ▼                                 ▼
+Extract Bearer Token             DB Session
+      │                                 │
+      └──────────────┬──────────────────┘
+                     ▼
+              get_current_user()
+                     │
+                     ▼
+                 jwt.decode(
+                    token,
+                    SECRET_KEY,
+                    algorithms=[ALGORITHM]
+                 )
+                     │
+                     ▼
+              Verify JWT
+                     │
+          ┌──────────┴──────────┐
+          │                     │
+       INVALID                VALID
+          │                     │
+          ▼                     ▼
+    401 Unauthorized       Get Payload
+                                │
+                                ▼
+                         payload.get("sub")
+                                │
+                                ▼
+                         user_id = "6"
+                                │
+                                ▼
+                          int(user_id)
+                                │
+                                ▼
+                           user_id = 6
+                                │
+                                ▼
+                    get_user_by_id(6, db)
+                                │
+                                ▼
+                          PostgreSQL
+                                │
+                                ▼
+                          User Object
+                                │
+                                ▼
+                     return current_user
+                                │
+                                ▼
+                    FastAPI Dependency Injection
+                                │
+                                ▼
+              current_user = User Object
+                                │
+                                ▼
+                  get_profile() EXECUTES
+                                │
+                                ▼
+                      return current_user
+                                │
+                                ▼
+                         UserResponse
+                                │
+                    Validate + Serialize
+                                │
+                                ▼
+                            200 OK
+                                │
+                                ▼
+                         User Profile
+
+
+
+access token generation flow
+
+Login
+  ↓
+Access Token + Refresh Token
+  ↓
+Protected API using Access Token
+  ↓
+Access Token expires
+  ↓
+Send Refresh Token to /users/refresh
+  ↓
+Validate Refresh Token
+  ↓
+Check type == "refresh"
+  ↓
+Extract User ID
+  ↓
+Verify User
+  ↓
+Generate New Access Token
+  ↓
+Continue using protected APIs

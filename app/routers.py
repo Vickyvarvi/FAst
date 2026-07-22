@@ -1,10 +1,11 @@
 from fastapi import APIRouter,Depends
 from sqlalchemy.orm import Session
-from app.schemas import UserCreate,UserResponse,UserUpdate,TokenResponse,UserLogin
+from app.schemas import UserCreate,UserResponse,UserUpdate,TokenResponse,RefreshTokenRequest
 from app.service import add_user,get_user_by_id,get_user_full_list,delete_user, updated_user
 from app.database import get_db
-from app.security import get_current_user,login_user
+from app.security import get_current_user,login_user,refresh_access_token,logout_user
 from app.models import User
+from fastapi.security import OAuth2PasswordRequestForm
 
 router = APIRouter()
 
@@ -37,7 +38,14 @@ def delete_users(user_id:int,db:Session = Depends(get_db)):
 def update_user_info(user_id:int,user:UserUpdate,db:Session = Depends(get_db)):
         return updated_user(user_id,user,db)
 
-@router.post("/users/login")
-def User_login(user:UserLogin,db:Session = Depends(get_db)):
-        return login_user(user,db)
+@router.post("/users/login",response_model=TokenResponse)
+def User_login(form_data: OAuth2PasswordRequestForm = Depends(),db:Session = Depends(get_db)):
+            return login_user(form_data.username,form_data.password,db)
 
+@router.post("/users/refresh")
+def get_refresh_token(refresh_token:RefreshTokenRequest,db:Session = Depends(get_db)):
+        return refresh_access_token(refresh_token,db)
+
+@router.post("/users/logout")
+def user_logout(token_request:RefreshTokenRequest,current_user:User = Depends(get_current_user), db:Session = Depends(get_db)):
+        return logout_user(token_request,db)
