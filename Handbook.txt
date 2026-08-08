@@ -1607,3 +1607,34 @@ To prevent user enumeration attacks by ensuring attackers cannot determine wheth
 ### What is the responsibility of the Service during login?
 
 The service orchestrates the authentication workflow by retrieving the user, verifying the password, generating JWT tokens, and returning the authentication response.
+
+
+
+
+
+
+router syntax:::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+@router.<HTTP_METHOD>("path")
+async def function_name(request: SchemaName):
+
+    result = await service_function(request.field) - inside the brackets is the input for the service function, which we fetched from the request.
+
+    return {
+        "response": result
+    } - returning the entire output of the service function or filtered data of the output of the service function.
+
+
+
+
+
+
+depends explanation::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+@router.get("/users/profile",response_model = UserResponse) - response model is to validate the output response by pydantic 
+def get_profile(current_user:User = Depends(get_current_user)): "Before running this function, execute get_current_user(). Whatever it returns, assign it to current_user."
+
+
+parameter: Type = Depends(some_function)
+
+"Before calling this function, FastAPI, please execute some_function() and put its returned value into parameter."

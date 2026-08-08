@@ -1,0 +1,1353 @@
+
+FASTAPI ROUTER + PYDANTIC REVISION NOTES
+========================================
+Purpose:
+A consolidated revision handbook for the Router-function and Pydantic concepts
+practiced in this chat, using a single procurement application as the running
+use case.
+
+PART 1 — FASTAPI ROUTER REVISION
+================================
+
+1. What is a router?
+--------------------
+APIRouter groups related endpoints. It keeps the application modular.
+
+Example:
+    from fastapi import APIRouter
+
+    router = APIRouter(prefix="/purchase-requests", tags=["Purchase Requests"])
+
+A route normally follows:
+    HTTP method + URL + function + request inputs + dependencies + response_model
+    -> service function
+
+Typical layered flow:
+    Frontend
+       |
+       v
+    Router
+       |
+       v
+    Service
+       |
+       v
+    Database
+
+The router should mainly handle HTTP concerns and delegate business logic
+to the service layer.
+
+2. Basic GET route
+------------------
+    @router.get("/users/{user_id}", response_model=UserResponse)
+    def get_user(user_id: int, db: Session = Depends(get_db)):
+        return get_user_by_id(user_id, db)
+
+Important:
+- user_id is a path parameter because it appears in {user_id}.
+- db is a dependency.
+- response_model controls and validates the response shape.
+
+3. Path parameters
+------------------
+A parameter appearing in the URL path is a path parameter.
+
+    @router.get("/employees/{employee_id}")
+    def get_employee(employee_id: int):
+        ...
+
+FastAPI converts and validates the path value using its type annotation.
+
+Example:
+    /employees/10
+    employee_id -> 10 (int)
+
+4. Query parameters
+-------------------
+A simple function parameter that is NOT in the path and is NOT a Pydantic body
+model is normally treated as a query parameter.
+
+    @router.get("/customers")
+    def get_customers(
+        city: str | None = None,
+        limit: int = 10,
+        db: Session = Depends(get_db)
+    ):
+        return get_customers(city, limit, db)
+
+Requests:
+    /customers
+        -> city=None, limit=10
+
+    /customers?city=chennai
+        -> city="chennai", limit=10
+
+    /customers?limit=20
+        -> city=None, limit=20
+
+    /customers?city=mumbai&limit=50
+        -> city="mumbai", limit=50
+
+Key distinction:
+    str | None
+means the value can be None.
+
+    = None
+means the field/parameter has a default and therefore can be omitted.
+
+5. Path + query together
+------------------------
+    @router.get("/customers/{customer_id}/orders")
+    def get_orders(
+        customer_id: int,
+        status: str | None = None,
+        db: Session = Depends(get_db)
+    ):
+        return get_customer_orders(customer_id, status, db)
+
+Here:
+- customer_id -> path
+- status -> query
+- db -> dependency
+
+6. Request body with Pydantic
+-----------------------------
+A Pydantic model parameter represents the request body.
+
+    @router.post("/products", response_model=ProductResponse)
+    def create_product(
+        product: ProductCreate,
+        db: Session = Depends(get_db)
+    ):
+        return create_product(product, db)
+
+Conceptually:
+    JSON body -> Pydantic validation -> router -> service
+
+7. PUT vs PATCH
+---------------
+PUT:
+    Usually represents replacing/updating the complete resource representation.
+
+PATCH:
+    Updates only selected fields.
+
+Typical PATCH schema:
+    class UserUpdate(BaseModel):
+        username: str | None = None
+        email: EmailStr | None = None
+
+For an update schema, fields are normally optional so the client can update
+only what it sends.
+
+8. Dependencies with Depends()
+------------------------------
+Dependencies provide reusable request-level functionality.
+
+Examples:
+    db: Session = Depends(get_db)
+    current_user: User = Depends(get_current_user)
+
+A protected endpoint:
+    @router.get("/profile", response_model=UserResponse)
+    def get_profile(
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return get_profile(current_user, db)
+
+The dependency is executed by FastAPI before the endpoint function.
+
+9. Header parameters
+--------------------
+Headers can be read with Header().
+
+    @router.get("/reports")
+    def get_reports(
+        request_id: str = Header(...),
+        db: Session = Depends(get_db)
+    ):
+        return get_reports(request_id, db)
+
+Header(...) means the header is required.
+
+10. Boolean query parameters
+----------------------------
+A simple bool parameter can be a query parameter.
+
+    @router.post("/purchase-orders")
+    def create_po(
+        po: PurchaseOrderCreate,
+        notify_supplier: bool = False,
+        request_id: str = Header(...),
+        db: Session = Depends(get_db)
+    ):
+        return create_purchase_order(po, notify_supplier, request_id, db)
+
+11. File upload
+---------------
+Use UploadFile and File(...).
+
+    @router.post("/purchase-requests/upload")
+    def upload_pr(
+        file: UploadFile = File(...),
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return upload_purchase_requests(file, current_user, db)
+
+File(...) makes the file required.
+
+12. Form data
+-------------
+Form(...) reads form fields instead of JSON.
+
+    @router.post("/login", response_model=TokenResponse)
+    def login(
+        username: str = Form(...),
+        password: str = Form(...),
+        db: Session = Depends(get_db)
+    ):
+        return login_user(username, password, db)
+
+13. Cookies
+-----------
+Cookie(...) reads a cookie.
+
+    @router.get("/session", response_model=SessionResponse)
+    def validate(
+        session_id: str = Cookie(...),
+        db: Session = Depends(get_db)
+    ):
+        return validate_session(session_id, db)
+
+14. BackgroundTasks
+-------------------
+BackgroundTasks lets work continue after the response handling is initiated.
+
+    @router.post("/reports/generate", response_model=ReportResponse,
+                 status_code=status.HTTP_202_ACCEPTED)
+    async def generate(
+        report: ReportRequest,
+        background_tasks: BackgroundTasks,
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return await generate_report(report, background_tasks, current_user, db)
+
+15. async router functions
+--------------------------
+Use async when the operation/service is async.
+
+    async def report_generate(...):
+        return await generate_report(...)
+
+Do not use await on a normal synchronous function.
+
+16. Status codes
+----------------
+You can explicitly set a status code.
+
+    status_code=status.HTTP_201_CREATED
+
+Common:
+    200 OK
+    201 Created
+    202 Accepted
+    204 No Content
+    400 Bad Request
+    401 Unauthorized
+    403 Forbidden
+    404 Not Found
+    422 Validation Error
+
+17. Router metadata
+-------------------
+Useful metadata:
+    tags=["Invoices"]
+    summary="Download Invoice PDF"
+    description="Downloads an invoice as PDF."
+
+Example:
+    @router.get(
+        "/invoices/{invoice_id}/download",
+        tags=["Invoices"],
+        summary="Download Invoice PDF",
+        response_model=InvoiceDownloadResponse
+    )
+
+18. Pagination/filtering
+------------------------
+Typical query parameters:
+    status: str | None = None
+    supplier: str | None = None
+    page: int = 1
+    page_size: int = 20
+
+Example:
+    @router.get("/rfqs", response_model=list[RFQResponse])
+    def get_rfqs(
+        status: str | None = None,
+        supplier: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+        db: Session = Depends(get_db)
+    ):
+        return get_rfqs(status, supplier, page, page_size, db)
+
+19. Router mental model
+-----------------------
+Identify every endpoint input by asking:
+    Is it in the path?        -> path parameter
+    Is it a simple non-path value? -> query parameter
+    Is it a Pydantic model?   -> request body
+    Header(...)               -> header
+    Cookie(...)               -> cookie
+    Form(...)                 -> form field
+    File(...)                 -> uploaded file
+    Depends(...)              -> dependency
+    BackgroundTasks           -> background task support
+
+Then:
+    router -> service -> database/external service
+
+PART 2 — PYDANTIC REVISION
+==========================
+
+1. BaseModel
+------------
+Pydantic models define and validate structured data.
+
+    class UserCreate(BaseModel):
+        username: str
+        email: EmailStr
+
+2. Field()
+--------
+Field adds constraints and metadata.
+
+    username: str = Field(min_length=3, max_length=20)
+    age: int = Field(ge=18)
+    price: Decimal = Field(gt=0)
+
+Numeric constraints:
+    gt -> >
+    ge -> >=
+    lt -> <
+    le -> <=
+
+String/list constraints:
+    min_length
+    max_length
+
+3. Type conversion
+------------------
+Pydantic can coerce compatible input types.
+
+    age: int
+
+May accept:
+    "25" -> 25
+
+This is useful but is not strict validation.
+
+4. Strict types
+---------------
+Use StrictInt and StrictBool when automatic coercion should not happen.
+
+    class StrictPurchaseRequest(BaseModel):
+        quantity: StrictInt
+        approved: StrictBool
+
+    "10" -> rejected for StrictInt
+    "true" -> rejected for StrictBool
+    10 -> accepted
+    True -> accepted
+
+5. EmailStr
+-----------
+EmailStr validates email syntax/format.
+
+    email: EmailStr
+
+Important:
+It checks email format; it does NOT prove that the email address exists or
+that the mailbox is reachable.
+
+6. Optional vs nullable
+-----------------------
+This distinction is critical.
+
+    phone: str | None
+means:
+    phone must be supplied, but its value may be None.
+
+    phone: str | None = None
+means:
+    phone can be omitted and defaults to None.
+
+Optional with Optional[] is also valid:
+    from typing import Optional
+    phone: Optional[str] = None
+
+In modern Python 3.10+:
+    str | None
+is preferred and means the same type-level thing as Optional[str].
+
+7. Default values
+-----------------
+A default makes a field omittable.
+
+    country: str = "India"
+    age: int = Field(default=18)
+    phone: str | None = None
+
+8. Request vs response schemas
+------------------------------
+Request/create/update schemas describe data coming from the client.
+
+    class UserCreate(BaseModel):
+        username: str
+        email: EmailStr
+        password: str
+
+Response schemas describe data returned by the backend.
+
+    class UserResponse(BaseModel):
+        id: int
+        username: str
+        email: EmailStr
+        is_active: bool
+        created_at: datetime
+
+9. ConfigDict(from_attributes=True)
+-----------------------------------
+When Pydantic must read data from a SQLAlchemy ORM object, use:
+
+    model_config = ConfigDict(from_attributes=True)
+
+Typical response schema:
+    class UserResponse(BaseModel):
+        id: int
+        username: str
+        email: EmailStr
+
+        model_config = ConfigDict(from_attributes=True)
+
+Mental shortcut:
+    Client JSON -> usually no from_attributes
+    SQLAlchemy object -> response schema often needs from_attributes=True
+
+10. Nested schemas
+------------------
+A model can contain another model.
+
+    class SupplierResponse(BaseModel):
+        id: int
+        supplier_name: str
+        email: EmailStr
+
+    class PurchaseOrderResponse(BaseModel):
+        id: int
+        po_number: str
+        total_amount: Decimal
+        supplier: SupplierResponse
+        created_at: datetime
+
+This is HAS-A/composition, not inheritance.
+
+Do not write:
+    class PurchaseOrderResponse(SupplierResponse)
+
+unless a PurchaseOrder actually IS-A Supplier.
+
+11. Lists of nested models
+--------------------------
+One nested object:
+    supplier: SupplierResponse
+
+Many:
+    employees: list[EmployeeResponse]
+
+Minimum one item:
+    employees: list[EmployeeResponse] = Field(min_length=1)
+
+12. Field validators
+--------------------
+Use @field_validator for custom validation of one field.
+
+Example:
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value):
+        if " " in value:
+            raise ValueError("Password cannot contain spaces.")
+        return value
+
+The usual structure:
+    @field_validator("field")
+    @classmethod
+    def validate_field(cls, value):
+        if invalid:
+            raise ValueError("...")
+        return value
+
+Field validators work with one field's value.
+
+13. Model validators
+--------------------
+Use @model_validator when validation depends on multiple fields.
+
+Modern after-validator:
+    @model_validator(mode="after")
+    def validate_model(self):
+        if invalid_condition:
+            raise ValueError("...")
+        return self
+
+Important pattern:
+    if INVALID:
+        raise ValueError(...)
+    return self
+
+Do not return self when the condition is invalid.
+
+14. model_validator vs field_validator
+--------------------------------------
+field_validator:
+    one field
+
+model_validator:
+    relationship between fields
+
+Example:
+    approved_amount <= requested_amount
+
+requires model_validator because two fields are compared.
+
+15. Password confirmation example
+---------------------------------
+    class UserRegister(BaseModel):
+        username: str
+        email: EmailStr
+        password: str = Field(min_length=8)
+        confirm_password: str
+
+        @model_validator(mode="after")
+        def password_confirmation(self):
+            if self.password != self.confirm_password:
+                raise ValueError("Passwords do not match.")
+            return self
+
+For an after model validator, @classmethod is not needed.
+
+16. Enum
+--------
+Enum creates a named reusable set of business states.
+
+    class PRStatus(str, Enum):
+        DRAFT = "draft"
+        SUBMITTED = "submitted"
+        APPROVED = "approved"
+        REJECTED = "rejected"
+
+    class PurchaseRequestUpdate(BaseModel):
+        status: PRStatus
+        remarks: str | None = Field(default=None, min_length=5)
+
+Use Enum when a concept is reusable across the application.
+
+17. Literal
+-----------
+Literal restricts a value to exact choices.
+
+    report_type: Literal["sales", "procurement", "inventory"]
+
+Use Literal for small local restrictions.
+
+Comparison:
+    str -> any string
+    Literal["pdf", "excel"] -> exactly pdf or excel
+    Enum -> named reusable business type
+
+For evolving/reusable business concepts, Enum is usually easier to maintain.
+
+18. Decimal for money
+---------------------
+Use Decimal for financial values instead of float when precision matters.
+
+    from decimal import Decimal
+
+    unit_price: Decimal = Field(gt=0)
+    tax_percentage: Decimal = Field(ge=0, le=100)
+
+Do not use min/max for numeric range constraints.
+Use:
+    ge/le/gt/lt
+
+19. Field aliases
+-----------------
+Aliases map external JSON names to Python attribute names.
+
+    class UserProfile(BaseModel):
+        first_name: str = Field(alias="firstName")
+        last_name: str = Field(alias="lastName")
+        email_address: EmailStr = Field(alias="emailAddress")
+
+Useful when:
+    frontend -> camelCase
+    Python -> snake_case
+
+20. serialize_by_alias
+----------------------
+To serialize using aliases:
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        serialize_by_alias=True
+    )
+
+Then:
+    first_name
+becomes:
+    firstName
+in serialized output.
+
+21. Computed fields
+-------------------
+A computed field is derived from other fields rather than supplied by the
+client.
+
+    @computed_field
+    @property
+    def total_amount(self) -> Decimal:
+        subtotal = self.quantity * self.unit_price
+        tax = subtotal * self.tax_percentage / 100
+        return subtotal + tax
+
+Example:
+    quantity = 10
+    unit_price = 100
+    tax_percentage = 18
+    total_amount = 1180
+
+Use this for values such as:
+    subtotal
+    tax
+    total
+    derived display values
+
+22. Annotated
+-------------
+Annotated combines a type with metadata/constraints.
+
+Traditional:
+    name: str = Field(min_length=3)
+
+Modern:
+    name: Annotated[str, Field(min_length=3)]
+
+Example:
+    class ProductCreate(BaseModel):
+        name: Annotated[str, Field(min_length=3)]
+        price: Annotated[Decimal, Field(gt=0)]
+        quantity: Annotated[int, Field(gt=0)]
+
+Annotated is also heavily used in FastAPI dependencies:
+    db: Annotated[Session, Depends(get_db)]
+
+23. Generic response models
+---------------------------
+Generics let you create reusable response wrappers.
+
+    from typing import Generic, TypeVar
+
+    T = TypeVar("T")
+
+    class APIResponse(BaseModel, Generic[T]):
+        success: bool
+        message: str
+        data: T
+
+    class UserResponse(BaseModel):
+        id: int
+        username: str
+
+    UserAPIResponse = APIResponse[UserResponse]
+
+Now:
+    data -> UserResponse
+
+You can reuse:
+    APIResponse[SupplierResponse]
+    APIResponse[ProductResponse]
+    APIResponse[UserResponse]
+
+24. Discriminated unions
+------------------------
+A discriminated union lets one field accept different models and uses a
+discriminator to decide which model to validate.
+
+    from typing import Annotated, Literal
+    from pydantic import BaseModel, Field
+
+    class ManagerApproval(BaseModel):
+        type: Literal["manager"]
+        manager_id: int
+        approved: bool
+
+    class FinanceApproval(BaseModel):
+        type: Literal["finance"]
+        finance_code: str
+        approved: bool
+
+    class ApprovalRequest(BaseModel):
+        approval: Annotated[
+            ManagerApproval | FinanceApproval,
+            Field(discriminator="type")
+        ]
+
+If:
+    type == "manager"
+then Pydantic selects ManagerApproval.
+
+If:
+    type == "finance"
+then Pydantic selects FinanceApproval.
+
+25. Update schemas
+------------------
+Update/PATCH schemas generally use:
+    field: type | None = None
+
+Example:
+    class UserUpdate(BaseModel):
+        username: str | None = None
+        email: EmailStr | None = None
+        phone: str | None = None
+
+This allows partial updates.
+
+Important:
+    str | None
+does not by itself make a field omittable.
+    str | None = None
+does.
+
+PART 3 — SINGLE PROCUREMENT USE CASE
+=====================================
+
+The following mini-design combines nearly all of the learned concepts into
+one coherent application.
+
+Scenario:
+A procurement system lets users create Purchase Requests, create Purchase
+Orders, upload documents, filter RFQs, approve POs, and generate AI reports.
+
+A. Request schemas
+------------------
+
+    from datetime import date, datetime
+    from decimal import Decimal
+    from enum import Enum
+    from typing import Annotated, Generic, Literal, TypeVar
+
+    from fastapi import (
+        APIRouter,
+        BackgroundTasks,
+        Cookie,
+        Depends,
+        File,
+        Form,
+        Header,
+        UploadFile,
+        status,
+    )
+    from pydantic import (
+        BaseModel,
+        ConfigDict,
+        EmailStr,
+        Field,
+        StrictBool,
+        StrictInt,
+        computed_field,
+        field_validator,
+        model_validator,
+    )
+
+
+    class PRStatus(str, Enum):
+        DRAFT = "draft"
+        SUBMITTED = "submitted"
+        APPROVED = "approved"
+        REJECTED = "rejected"
+
+
+    class PRItemCreate(BaseModel):
+        part_number: Annotated[str, Field(min_length=3)]
+        description: str
+        quantity: Annotated[int, Field(gt=0)]
+        unit_price: Annotated[Decimal, Field(gt=0)]
+
+
+    class PurchaseRequestCreate(BaseModel):
+        request_name: str = Field(min_length=5)
+        department: str = Field(min_length=3)
+        items: list[PRItemCreate] = Field(min_length=1)
+
+
+    class PRItemUpdate(BaseModel):
+        part_number: str | None = Field(default=None, min_length=3)
+        quantity: int | None = Field(default=None, gt=0)
+        unit_price: Decimal | None = Field(default=None, gt=0)
+
+
+    class PurchaseRequestUpdate(BaseModel):
+        request_name: str | None = Field(default=None, min_length=5)
+        department: str | None = Field(default=None, min_length=3)
+        items: list[PRItemUpdate] | None = Field(default=None, min_length=1)
+
+
+    class UserRegister(BaseModel):
+        username: str = Field(min_length=3, max_length=20)
+        email: EmailStr
+        password: str = Field(min_length=8)
+        confirm_password: str
+
+        @model_validator(mode="after")
+        def password_confirmation(self):
+            if self.password != self.confirm_password:
+                raise ValueError("Passwords do not match.")
+            return self
+
+
+    class UserLogin(BaseModel):
+        email: EmailStr
+        password: str
+
+        @field_validator("password")
+        @classmethod
+        def validate_password(cls, value):
+            if " " in value:
+                raise ValueError("Password cannot contain spaces.")
+            return value
+
+
+B. Supplier validation
+----------------------
+
+    class SupplierCreate(BaseModel):
+        supplier_name: str = Field(min_length=3, max_length=100)
+        email: EmailStr
+        gst_number: str = Field(min_length=15, max_length=15)
+
+        @field_validator("gst_number")
+        @classmethod
+        def validate_gst(cls, value):
+            if value.isalnum() and value.upper() == value:
+                return value
+
+            raise ValueError(
+                "GST number must contain only uppercase letters and numbers."
+            )
+
+
+C. Response schemas
+-------------------
+
+    class SupplierResponse(BaseModel):
+        id: int
+        supplier_name: str
+        email: EmailStr
+
+        model_config = ConfigDict(from_attributes=True)
+
+
+    class EmployeeResponse(BaseModel):
+        id: int
+        name: str
+        designation: str
+
+        model_config = ConfigDict(from_attributes=True)
+
+
+    class DepartmentResponse(BaseModel):
+        id: int
+        department_name: str
+        employees: list[EmployeeResponse] = Field(min_length=1)
+
+        model_config = ConfigDict(from_attributes=True)
+
+
+    class PurchaseOrderResponse(BaseModel):
+        id: int
+        po_number: str
+        total_amount: Decimal
+        supplier: SupplierResponse
+        created_at: datetime
+
+        model_config = ConfigDict(from_attributes=True)
+
+
+D. Financial model
+------------------
+
+    class PurchaseOrderApproval(BaseModel):
+        po_number: str = Field(min_length=5)
+        requested_amount: Decimal = Field(gt=0)
+        approved_amount: Decimal = Field(ge=0)
+
+        @model_validator(mode="after")
+        def validate_amount(self):
+            if self.approved_amount > self.requested_amount:
+                raise ValueError(
+                    "Approved amount cannot exceed requested amount."
+                )
+            return self
+
+
+    class PurchaseOrder(BaseModel):
+        quantity: int = Field(gt=0)
+        unit_price: Decimal = Field(gt=0)
+        tax_percentage: Decimal = Field(ge=0, le=100)
+
+        @computed_field
+        @property
+        def total_amount(self) -> Decimal:
+            subtotal = self.quantity * self.unit_price
+            tax = subtotal * self.tax_percentage / 100
+            return subtotal + tax
+
+
+E. Generic API response
+----------------------
+
+    T = TypeVar("T")
+
+
+    class APIResponse(BaseModel, Generic[T]):
+        success: bool
+        message: str
+        data: T
+
+
+    UserAPIResponse = APIResponse[SupplierResponse]
+
+
+F. Discriminated approval
+-------------------------
+
+    class ManagerApproval(BaseModel):
+        type: Literal["manager"]
+        manager_id: int
+        approved: bool
+
+
+    class FinanceApproval(BaseModel):
+        type: Literal["finance"]
+        finance_code: str
+        approved: bool
+
+
+    class ApprovalRequest(BaseModel):
+        approval: Annotated[
+            ManagerApproval | FinanceApproval,
+            Field(discriminator="type")
+        ]
+
+
+G. AI report request
+--------------------
+
+    class ProcurementReportRequest(BaseModel):
+        report_type: Literal["spend", "supplier", "purchase_order"]
+        start_date: date
+        end_date: date
+        formats: list[Literal["pdf", "excel", "csv"]] = Field(min_length=1)
+        include_ai_summary: bool = True
+
+        @model_validator(mode="after")
+        def validate_dates(self):
+            if self.end_date < self.start_date:
+                raise ValueError("end_date cannot be before start_date")
+            return self
+
+
+H. Strict data
+--------------
+
+    class StrictPurchaseRequest(BaseModel):
+        quantity: StrictInt
+        approved: StrictBool
+
+
+I. Aliases
+----------
+
+    class UserProfileResponse(BaseModel):
+        first_name: str = Field(alias="firstName")
+        last_name: str = Field(alias="lastName")
+        email_address: EmailStr = Field(alias="emailAddress")
+
+        model_config = ConfigDict(
+            from_attributes=True,
+            serialize_by_alias=True
+        )
+
+
+PART 4 — PROCUREMENT ROUTER USING THE CONCEPTS
+==============================================
+
+    router = APIRouter(
+        prefix="/purchase-requests",
+        tags=["Purchase Requests"]
+    )
+
+
+1. Create PR — body + dependency + response
+--------------------------------------------
+
+    @router.post(
+        "",
+        response_model=PurchaseRequestResponse,
+        status_code=status.HTTP_201_CREATED
+    )
+    def create_pr(
+        pr: PurchaseRequestCreate,
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return create_purchase_request(pr, current_user, db)
+
+
+2. Update PR — path + body + dependencies
+------------------------------------------
+
+    @router.patch(
+        "/{pr_id}",
+        response_model=PurchaseRequestResponse
+    )
+    def update_pr(
+        pr_id: int,
+        pr: PurchaseRequestUpdate,
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return update_purchase_request(pr_id, pr, current_user, db)
+
+
+3. Filter PRs — query parameters + pagination
+----------------------------------------------
+
+    @router.get(
+        "",
+        response_model=list[PurchaseRequestResponse]
+    )
+    def list_prs(
+        status: PRStatus | None = None,
+        department: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+        db: Session = Depends(get_db)
+    ):
+        return get_purchase_requests(
+            status, department, page, page_size, db
+        )
+
+
+4. Upload PR Excel — file + dependency
+---------------------------------------
+
+    @router.post(
+        "/upload",
+        response_model=UploadResponse,
+        status_code=status.HTTP_202_ACCEPTED
+    )
+    def upload_pr(
+        file: UploadFile = File(...),
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return upload_purchase_requests(file, current_user, db)
+
+
+5. PO creation — body + query + header + dependency
+----------------------------------------------------
+
+    @router.post(
+        "/purchase-orders",
+        response_model=PurchaseOrderResponse,
+        status_code=status.HTTP_201_CREATED
+    )
+    def create_po(
+        po: PurchaseOrderCreate,
+        notify_supplier: bool = False,
+        request_id: str = Header(...),
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return create_purchase_order(
+            po, notify_supplier, request_id, current_user, db
+        )
+
+
+6. AI report — body + background task + dependency
+---------------------------------------------------
+
+    @router.post(
+        "/reports/generate",
+        response_model=ReportResponse,
+        status_code=status.HTTP_202_ACCEPTED
+    )
+    async def generate_report(
+        report: ProcurementReportRequest,
+        background_tasks: BackgroundTasks,
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return await generate_report_service(
+            report,
+            background_tasks,
+            current_user,
+            db
+        )
+
+
+7. Login — Form
+---------------
+
+    @router.post("/login", response_model=TokenResponse)
+    def login(
+        username: str = Form(...),
+        password: str = Form(...),
+        db: Session = Depends(get_db)
+    ):
+        return login_user(username, password, db)
+
+
+8. Session validation — Cookie
+------------------------------
+
+    @router.get("/session", response_model=SessionResponse)
+    def session(
+        session_id: str = Cookie(...),
+        db: Session = Depends(get_db)
+    ):
+        return validate_session(session_id, db)
+
+
+9. AI knowledge upload — file + query + header + background + dependencies
+---------------------------------------------------------------------------
+
+    @router.post(
+        "/ai/knowledge/upload",
+        tags=["AI"],
+        summary="Upload Knowledge Base",
+        response_model=KnowledgeUploadResponse,
+        status_code=status.HTTP_202_ACCEPTED
+    )
+    def upload_knowledge(
+        file: UploadFile = File(...),
+        overwrite: bool = False,
+        request_id: str = Header(...),
+        background_tasks: BackgroundTasks = None,
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return upload_knowledge_base(
+            file,
+            overwrite,
+            request_id,
+            background_tasks,
+            current_user,
+            db
+        )
+
+
+PART 5 — ROUTER PRACTICE CHECKLIST
+===================================
+
+Before writing a router function, identify:
+
+[ ] HTTP method: GET / POST / PUT / PATCH / DELETE
+[ ] URL path
+[ ] Path parameters
+[ ] Query parameters
+[ ] Request body/Pydantic model
+[ ] Header values
+[ ] Cookie values
+[ ] Form values
+[ ] Uploaded files
+[ ] Dependencies
+[ ] BackgroundTasks
+[ ] response_model
+[ ] status_code
+[ ] tags/summary/description if needed
+[ ] sync vs async
+[ ] service function call
+
+Router template:
+
+    @router.<method>(
+        "/path",
+        response_model=ResponseSchema,
+        status_code=status.HTTP_200_OK
+    )
+    async def endpoint_name(
+        path_id: int,
+        body: RequestSchema,
+        query: str | None = None,
+        request_id: str = Header(...),
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+        return await service_function(
+            path_id,
+            body,
+            query,
+            request_id,
+            current_user,
+            db
+        )
+
+PART 6 — PYDANTIC QUICK CHEAT SHEET
+===================================
+
+Basic:
+    class X(BaseModel): ...
+
+Constraints:
+    Field(min_length=3)
+    Field(max_length=20)
+    Field(gt=0)
+    Field(ge=0)
+    Field(lt=100)
+    Field(le=100)
+
+Optional:
+    field: str | None = None
+
+Required but nullable:
+    field: str | None
+
+Email:
+    email: EmailStr
+
+Nested:
+    supplier: SupplierResponse
+
+List:
+    items: list[ItemResponse]
+
+Minimum list size:
+    items: list[ItemResponse] = Field(min_length=1)
+
+Enum:
+    class Status(str, Enum): ...
+
+Literal:
+    kind: Literal["a", "b"]
+
+Field validator:
+    @field_validator("field")
+    @classmethod
+    def validate(cls, value):
+        ...
+        return value
+
+Model validator:
+    @model_validator(mode="after")
+    def validate_model(self):
+        if invalid:
+            raise ValueError("...")
+        return self
+
+SQLAlchemy response:
+    model_config = ConfigDict(from_attributes=True)
+
+Alias:
+    Field(alias="firstName")
+
+Serialize aliases:
+    ConfigDict(serialize_by_alias=True)
+
+Computed:
+    @computed_field
+    @property
+    def total(self):
+        ...
+
+Annotated:
+    field: Annotated[str, Field(min_length=3)]
+
+Strict:
+    StrictInt
+    StrictBool
+
+Money:
+    Decimal
+
+Generic:
+    T = TypeVar("T")
+    class APIResponse(BaseModel, Generic[T]): ...
+
+Discriminated union:
+    Annotated[
+        ModelA | ModelB,
+        Field(discriminator="type")
+    ]
+
+FINAL MENTAL MODEL
+==================
+
+FASTAPI ROUTER:
+    "Where does this HTTP input come from?"
+        path -> path parameter
+        URL ?x=... -> query parameter
+        JSON -> Pydantic body
+        Header -> Header()
+        Cookie -> Cookie()
+        form -> Form()
+        file -> File()
+        reusable logic -> Depends()
+
+PYDANTIC:
+    "What should this data look like?"
+        type annotation -> type
+        Field -> built-in constraints
+        field_validator -> one-field custom rule
+        model_validator -> cross-field rule
+        Enum/Literal -> allowed choices
+        nested model -> structured object
+        list[Model] -> multiple objects
+        Decimal -> precise financial values
+        Strict types -> no coercion
+        computed_field -> derived value
+        alias -> external naming
+        ConfigDict -> model behavior
+        Generic -> reusable typed wrapper
+        discriminated union -> choose model using a discriminator
+
+ARCHITECTURE:
+    Frontend
+       |
+       v
+    FastAPI Router
+       |
+       +--> Pydantic validation
+       |
+       +--> Dependencies (auth/db/etc.)
+       |
+       v
+    Service
+       |
+       v
+    SQLAlchemy / External API / AI service
+       |
+       v
+    Response Pydantic schema
+       |
+       v
+    Frontend
+
+END OF REVISION NOTES
